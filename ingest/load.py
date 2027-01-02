@@ -1,3 +1,13 @@
+"""Load cached game-center JSON from data/raw into raw.game_center_response.
+
+Each file becomes one row, keyed by (endpoint, game_id) taken from its path.
+Loads are idempotent upserts, so re-running never duplicates rows.
+
+Run:
+    uv run python -m ingest.load --all
+    uv run python -m ingest.load --game_id 2026020001 --endpoint boxscore
+"""
+
 import psycopg
 from ingest.config import get_conn_info
 from pathlib import Path
@@ -18,15 +28,25 @@ UPSERT_GAME_SQL = """
 RAW_DIR = Path(__file__).resolve().parent.parent/ "data" / "raw"
 
 def connect_db():
+    """Return a new Postgres connection. Use it as `with connect_db() as conn:`."""
     return psycopg.connect(**get_conn_info())
 
 
 def create_path(game_id, endpoint):
+    """Return the cache path for one game's endpoint: RAW_DIR/<game_id>/<endpoint>.json."""
     path = RAW_DIR/game_id/f"{endpoint}.json" 
     return path
 
 
 def load_game_file(conn, game_id, endpoint, sql) -> None:
+    """Read one cached JSON file and upsert it. Does not commit; the caller does.
+
+    Args:
+        conn: An open psycopg connection.
+        game_id: NHL game ID as text, e.g. "2026020001".
+        endpoint: "play_by_play", "boxscore" or "shift_chart_data".
+        sql: The upsert statement (UPSERT_GAME_SQL).
+    """
     path = create_path(game_id, endpoint)
     with open(path) as f:
         payload = json.load(f)
@@ -34,7 +54,7 @@ def load_game_file(conn, game_id, endpoint, sql) -> None:
 
 
 def parse_args():
-
+    """Parse arguments: --all, or both --game_id and --endpoint."""
     parser = argparse.ArgumentParser(description="provide endpoint and game_id variables largely for testing")
     parser.add_argument("--game_id", required=False)
     parser.add_argument("--endpoint", required=False, choices=["play_by_play", "boxscore", "shift_chart_data"])
@@ -49,7 +69,7 @@ def parse_args():
     return args
 
 def game_load_main():
-
+    """Load one file, or (--all) every cached file with a commit after each, then print the row count."""
     args = parse_args()
     game_id = args.game_id
     endpoint = args.endpoint
@@ -78,12 +98,10 @@ def game_load_main():
         print(count)
 
     
-
-    
 def main():
+    """Entry point for `python -m ingest.load`."""
     game_load_main()
     
-
 
 if __name__ == "__main__":
     main()
